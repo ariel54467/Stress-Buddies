@@ -13,7 +13,7 @@ from dataclasses import asdict, dataclass, field
 
 from stressbuddies.notes.chunking import is_navigation
 from stressbuddies.notes.llm import LLMConfig, LLMRefused, LLMUnavailable, create, prompt
-from stressbuddies.notes.text import tokens
+from stressbuddies.notes.text import body_lines, tokens
 from stressbuddies.persona.voice import resolve_lang, say, system_prompt
 
 MAX_HISTORY_TURNS = 6
@@ -120,9 +120,9 @@ def extractive_answer(question: str, passages: list[Passage], min_similarity: fl
     relevant = [p for p in passages if p.similarity >= floor]
     content = [p for p in relevant if not is_navigation(p.heading, p.page, p.text)]
     top = (content or relevant)[:2] or passages[:1]
-    # candidate lines: the bullets of the closest pages (line 0 is the slide title)
+    # candidate lines: the bullets of the closest pages
     lines = [(pi, i, ln.lstrip("•●○◦▪-–* ").strip()) for pi, p in enumerate(top)
-             for i, ln in enumerate(p.text.split("\n")[1:]) if len(ln.strip()) > 3]
+             for i, ln in enumerate(body_lines(p.text, p.heading)) if len(ln.strip()) > 3]
     if not lines:
         lines = [(0, 0, top[0].text.replace("\n", " "))]
     q = set(tokens(question))

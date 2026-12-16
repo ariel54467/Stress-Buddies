@@ -43,6 +43,7 @@ from __future__ import annotations
 
 from collections import Counter
 from datetime import datetime, timedelta
+from typing import Literal
 
 import pandas as pd
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
@@ -251,6 +252,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return DocumentOut(id=doc.id, user_id=doc.user_id, course=doc.course, title=doc.title, filename=doc.filename,
                            n_pages=doc.n_pages, n_chunks=int(info.get("n_chunks", 0)),
                            pages_without_text=info.get("pages_without_text", []),
+                           ocr_pages=info.get("ocr_pages", []),
                            languages=info.get("languages", {}), warnings=info.get("warnings", []),
                            embedder=doc.embedder, created_at=doc.created_at, created=created, n_questions=n_questions)
 
@@ -328,10 +330,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/quiz/next", response_model=QuizOut)
     def next_quiz(user_id: str, n: int = Query(5, ge=1, le=50), document_id: int | None = None,
                   concept_id: str | None = Query(None, max_length=128, description="only this concept"),
+                  kind: Literal["mcq", "short"] | None = None,
                   at: datetime | None = Query(None, description="default: now (UTC)")) -> QuizOut:
         at = as_utc(at)
         try:
-            items = notes.next_questions(user_id, n, document_id, at, concept_id)
+            items = notes.next_questions(user_id, n, document_id, at, concept_id, kind)
         except NotFound as exc:
             raise HTTPException(404, str(exc)) from exc
         return QuizOut(user_id=user_id, at=at, items=[QuizItem(**i) for i in items])

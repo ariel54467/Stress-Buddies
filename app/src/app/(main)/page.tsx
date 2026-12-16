@@ -1,8 +1,10 @@
 "use client";
 
+import { withSession } from "@/components/AppShell";
 import Link from "next/link";
 import { useState, useSyncExternalStore } from "react";
 import { ErrorNote } from "@/components/ErrorNote";
+import { Buddies } from "@/components/Buddies";
 import { SupportCard } from "@/components/SupportCard";
 import { Button, ButtonLink, Card, CardSkeleton, Chip, Meter, Skeleton, cx } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -56,7 +58,9 @@ function useCheckin(uid: string): [Checkin | null, (c: Checkin | null) => void] 
   return [value, set];
 }
 
-export default function TodayPage() {
+export default withSession(TodayPage);
+
+function TodayPage() {
   const t = useT();
   const { ui } = useLang();
   const lang = useBuddyLang();
@@ -105,7 +109,8 @@ export default function TodayPage() {
       {home.error !== undefined && <ErrorNote error={home.error} onRetry={home.reload} />}
 
       {noDocs && (
-        <Card className="border-brand/40">
+        <Card className="border-brand/30">
+          <Buddies className="float-right ml-2 w-28 sm:w-40" />
           <h2 className="text-lg font-semibold">{t.today.firstTitle}</h2>
           <p className="mt-1 text-sm text-ink-2">{t.today.firstBody}</p>
           <ButtonLink href="/me#notes" size="lg" className="mt-4">

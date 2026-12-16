@@ -173,6 +173,9 @@ def main() -> int:
                 page.get_by_role("button", name="Check").click()
             else:
                 page.locator("ul button").first.click()
+                expect(page.locator("ul button").first).to_have_attribute("aria-pressed", "true")
+                expect(next_btn).to_have_count(0)
+                page.get_by_role("button", name="Check", exact=True).click()
             expect(next_btn).to_be_visible()
             expect(page.get_by_text("Recall now")).to_be_visible()
             expect(page.get_by_text(re.compile("I'll bring this back|I won't ask this again"))).to_be_visible()
@@ -186,6 +189,13 @@ def main() -> int:
                 break
         expect(page.get_by_text(re.compile(r"\d+ / 5 right"))).to_be_visible()
         run.shot("05_quiz_summary")
+        page.locator("li details summary").first.click()
+        expect(page.locator("li details[open]").get_by_text(re.compile("^Your answer"))).to_be_visible()
+        retry = page.get_by_role("button", name=re.compile("Retry missed"))
+        if retry.count():
+            missed = int(re.search(r"\d+", retry.inner_text())[0])
+            retry.click()
+            expect(page.get_by_text(f"Question 1 of {missed}", exact=True)).to_be_visible()
         page.goto(f"{args.base}/progress")
         expect(page.get_by_role("link", name="1-day streak")).to_be_visible()  # M10: the streak in the header
         run.step(f"quiz round: {answered} answers logged, summary shown; buddy said: {reactions[:2]}")

@@ -6,6 +6,7 @@ import os
 import uuid
 from datetime import UTC, datetime, timedelta
 
+import pymupdf
 import pytest
 from fastapi.testclient import TestClient
 
@@ -53,6 +54,26 @@ def test_upload_parses_chunks_and_dedupes(client, user, pdfs):
     assert again.status_code == 200 and again.json()["id"] == doc["id"] and not again.json()["created"]
     listed = client.get("/documents", params={"user_id": user}).json()["items"]
     assert [d["id"] for d in listed] == [doc["id"]]
+
+
+def test_image_only_deck_is_searchable_and_quizzable(client, user):
+    with pymupdf.open() as slides, pymupdf.open() as pdf:
+        for title, body in [("Computer science", "Lecture notes"),
+                            ("Data structures", "Stack: a collection where the last item added is removed first")]:
+            slide = slides.new_page(width=960, height=540)
+            slide.insert_text((60, 90), title, fontsize=36)
+            slide.insert_text((60, 185), body, fontsize=24)
+            page = pdf.new_page(width=960, height=540)
+            page.insert_image(page.rect, pixmap=slide.get_pixmap(dpi=144))
+        result = upload(client, user, pdf.tobytes(), "slides.pdf", course="CS")
+    assert result.status_code == 201, result.text
+    doc = result.json()
+    assert doc["ocr_pages"] == [1, 2] and doc["pages_without_text"] == []
+    assert client.get("/documents", params={"user_id": user}).json()["items"][0]["ocr_pages"] == [1, 2]
+    chat = client.post("/chat", json={"user_id": user, "message": "What is a stack?"}).json()
+    assert chat["citations"][0]["page"] == 2
+    quiz = client.post(f"/documents/{doc['id']}/quiz", json={"user_id": user}).json()
+    assert quiz["n_questions"] > 0 and quiz["concepts"][0]["pages"] == [2]
 
 
 def test_bad_uploads(client, user):
@@ -128,6 +149,36 @@ def test_quiz_loop_feeds_the_models(client, user, pdfs):
     assert later[0]["concept_id"] == short["concept_id"] and later[0]["reason"].startswith("review")
     assert later[0]["reason_kind"] == "review"
     assert later[0]["p_recall"] < 0.9
+
+
+def test_quiz_kind_filters_before_limiting_the_round(client, user, pdfs):
+    doc = upload(client, user, pdfs["opamp"]).json()
+    client.post(f"/documents/{doc['id']}/quiz", json={"user_id": user})
+    params = {"user_id": user, "document_id": doc["id"], "n": 2}
+    for kind in ("short", "mcq"):
+        items = client.get("/quiz/next", params={**params, "kind": kind}).json()["items"]
+        assert len(items) == 2 and {q["kind"] for q in items} == {kind}
+    assert client.get("/quiz/next", params={**params, "kind": "bad"}).status_code == 422
+
+
+def test_rebuild_quiz_keeps_history_and_scopes_new_questions(client, user, pdfs):
+    ids = [upload(client, user, pdfs[k], f"{k}.pdf", course=k).json()["id"] for k in ("laplace", "opamp")]
+    for doc_id in ids:
+        client.post(f"/documents/{doc_id}/quiz", json={"user_id": user})
+    url = f"/documents/{ids[1]}/quiz"
+    params = {"user_id": user, "document_id": ids[1], "n": 50}
+    original = client.get("/quiz/next", params=params).json()["items"]
+    qid = original[0]["question_id"]
+    assert client.post("/quiz/answer", json={"user_id": user, "question_id": qid, "choice": 0}).is_success
+    empty = client.post(url, json={"user_id": user, "regenerate": True, "pages": [999]}).json()
+    assert empty["mode"] == "existing" and empty["n_questions"] == len(original)
+    result = client.post(url, json={"user_id": user, "regenerate": True}).json()
+    updated = client.get("/quiz/next", params=params).json()["items"]
+    assert len(updated) == result["n_questions"] == len(original)
+    assert {q["document_id"] for q in updated} == {ids[1]}
+    assert not {q["question_id"] for q in updated}.intersection(q["question_id"] for q in original)
+    assert client.get("/documents", params={"user_id": user}).json()["items"][1]["n_questions"] == len(updated)
+    assert client.get("/mastery", params={"user_id": user}).json()["items"]
 
 
 def test_new_concepts_interleave_lectures(client, user, pdfs):

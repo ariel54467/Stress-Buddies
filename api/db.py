@@ -219,7 +219,7 @@ class QuizQuestion(Base):
     answer: Mapped[str] = mapped_column(Text, nullable=False)
     explanation: Mapped[str] = mapped_column(Text, nullable=False)
     lang: Mapped[str] = mapped_column(String(8), nullable=False)
-    source: Mapped[str] = mapped_column(String(16), nullable=False)  # claude / rules
+    source: Mapped[str] = mapped_column(String(16), nullable=False)  # claude / rules, old- prefix after refresh
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
 
     __table_args__ = (Index("ix_quiz_questions_document", "document_id"),

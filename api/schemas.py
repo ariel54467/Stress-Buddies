@@ -208,7 +208,8 @@ class DocumentOut(BaseModel):
     filename: str
     n_pages: int
     n_chunks: int
-    pages_without_text: list[int] = Field(description="figures or scans: their content can't be searched (no OCR)")
+    pages_without_text: list[int] = Field(description="pages with no usable text for search or quizzes")
+    ocr_pages: list[int] = Field(description="pages containing text recovered by local OCR")
     languages: dict[str, int] = Field(description="pages per language: en / zh / mixed")
     warnings: list[str]
     embedder: str
@@ -282,7 +283,7 @@ class ConceptOut(BaseModel):
 
 class QuizGenOut(BaseModel):
     document_id: int
-    mode: str = Field(description="claude | rules (offline) | existing (already generated)")
+    mode: str = Field(description="claude | hybrid (Claude and rules) | rules (offline) | existing (already generated)")
     note: str | None = None
     concepts: list[ConceptOut]
     n_questions: int

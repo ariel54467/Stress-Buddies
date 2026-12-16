@@ -9,7 +9,7 @@ export function cx(...c: (string | false | null | undefined)[]) {
 
 export function Card({ className, children, ...rest }: ComponentProps<"section">) {
   return (
-    <section className={cx("rounded-2xl border border-line bg-card p-4 shadow-sm", className)} {...rest}>
+    <section className={cx("study-card rounded-2xl border border-line bg-card p-4 sm:p-5", className)} {...rest}>
       {children}
     </section>
   );

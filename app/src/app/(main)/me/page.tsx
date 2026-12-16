@@ -1,5 +1,6 @@
 "use client";
 
+import { withSession } from "@/components/AppShell";
 import { useRouter } from "next/navigation";
 import { useState, useSyncExternalStore } from "react";
 import { ErrorNote } from "@/components/ErrorNote";
@@ -12,7 +13,20 @@ import { saveSession, useUser } from "@/lib/session";
 import { getTheme, setTheme, type ThemeChoice } from "@/lib/theme";
 import { useApi } from "@/lib/useApi";
 
-export default function MePage() {
+// A scanned deck can contain hundreds of consecutive OCR pages.
+function pageRanges(pages: number[]) {
+  const ranges: string[] = [];
+  for (let i = 0; i < pages.length; i++) {
+    const first = pages[i];
+    while (pages[i + 1] === pages[i] + 1) i++;
+    ranges.push(first === pages[i] ? String(first) : `${first}–${pages[i]}`);
+  }
+  return ranges.join(", ");
+}
+
+export default withSession(MePage);
+
+function MePage() {
   const t = useT();
   const router = useRouter();
   const user = useUser();
@@ -80,8 +94,11 @@ export default function MePage() {
                     <div className="text-xs text-ink-2">
                       {d.course} · {t.me.docMeta(d.n_pages, d.n_questions)}
                     </div>
+                    {d.ocr_pages?.length > 0 && (
+                      <div className="mt-1 text-xs text-ink-2">{t.me.ocrPages(pageRanges(d.ocr_pages))}</div>
+                    )}
                     {d.pages_without_text.length > 0 && (
-                      <div className="mt-1 text-xs text-warn-ink">⚠️ {t.me.noText(d.pages_without_text.join(", "))}</div>
+                      <div className="mt-1 text-xs text-warn-ink">⚠️ {t.me.noText(pageRanges(d.pages_without_text))}</div>
                     )}
                   </div>
                   {confirmDelete !== d.id && (

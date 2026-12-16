@@ -23,7 +23,10 @@ def is_navigation(heading: str, page: int, text: str) -> bool:
     """Title / outline / summary page: searchable, but ranked after a content page that matches about as well."""
     if NAVIGATION_HEADING_RE.match(heading or ""):
         return True
-    return page == 1 and approx_tokens(text) < 60 and text.count("\n") <= 3
+    # A short deck may start directly with a slide of bullets or definitions.
+    body = text.removeprefix(heading).lstrip() if heading else text
+    return (page == 1 and approx_tokens(text) < 60 and text.count("\n") <= 3
+            and not re.search(r"(?m)^(?:[•●▪]|[-*] )|[:：=↔]", body))
 
 
 @dataclass

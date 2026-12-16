@@ -42,7 +42,7 @@
     "mrr@10_zh": 0.8712,
     "mrr@10_mixed": 0.9762
   },
-  "cpu_ms_per_query": 135.0,
-  "evaluated_at": "2026-12-01T18:39:39.908192+00:00",
+  "cpu_ms_per_query": 124.8,
+  "evaluated_at": "2026-12-13T03:39:45.697782+00:00",
   "test_set": "126 answerable + 12 unanswerable questions on the 3 sample decks (retrieval_check.csv)"
 }

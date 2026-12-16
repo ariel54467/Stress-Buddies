@@ -6,13 +6,13 @@
 
 :root {
   color-scheme: light;
-  --page: #f6f5fb;
+  --page: #f8f8fe;
   --card: #ffffff;
   --muted: #f0eef8;
   --line: #e4e1ef;
-  --ink: #1d1b2a;
+  --ink: #211b40;
   --ink-2: #5f5c72;
-  --brand: #6a4ce2;
+  --brand: #6042d5;
   --brand-soft: #ece8fd;
   --brand-ink: #ffffff;
   /* data: one sequential blue ramp; the meter track is a lighter step of the same ramp */
@@ -83,11 +83,30 @@ body {
 body {
   font-family: var(--font-sans);
   -webkit-tap-highlight-color: transparent;
+  background-image: radial-gradient(ellipse 65% 80% at 0 0, color-mix(in srgb, var(--brand) 8%, transparent), transparent),
+    radial-gradient(ellipse 50% 85% at 100% 100%, #f6b47c17, transparent);
+  background-attachment: fixed;
+  min-height: 100dvh;
+}
+
+button:enabled, select:enabled, summary {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 3px solid var(--brand);
+  outline-offset: 3px;
+}
+
+.study-card {
+  box-shadow: 0 2px 3px #2e206408, 0 10px 32px -14px #2e206424;
 }
 
 /* the bottom tab bar sits above the phone's home indicator */
-.pb-safe {
-  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+@media (width < 48rem) {
+  .pb-safe {
+    padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,5 +1,6 @@
 "use client";
 
+import { withSession } from "@/components/AppShell";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { ErrorNote } from "@/components/ErrorNote";
 import { SupportCard } from "@/components/SupportCard";
@@ -24,7 +25,9 @@ function loadChat(key: string): Msg[] {
   }
 }
 
-export default function ChatPage() {
+export default withSession(ChatPage);
+
+function ChatPage() {
   const t = useT();
   const { choice } = useLang();
   const { userId: uid } = useUser();
@@ -164,13 +167,13 @@ export default function ChatPage() {
 
       {/* the composer sits above the tab bar */}
       <form
-        className="fixed inset-x-0 bottom-[calc(3.75rem+env(safe-area-inset-bottom))] z-10 border-t border-line bg-page/95 backdrop-blur"
+        className="fixed inset-x-0 bottom-[calc(3.75rem+env(safe-area-inset-bottom))] z-10 border-t border-line bg-page/95 backdrop-blur md:bottom-0"
         onSubmit={(e) => {
           e.preventDefault();
           void send(input);
         }}
       >
-        <div className="mx-auto flex max-w-xl items-end gap-2 px-4 py-2">
+        <div className="mx-auto flex max-w-2xl items-end gap-2 px-4 py-2">
           <textarea
             value={input}
             onChange={(e) => setInput(e.target.value)}

@@ -4,6 +4,7 @@ returns real SDK objects), quiz generation, validation and grading. No model dow
 from types import SimpleNamespace
 
 import numpy as np
+import pymupdf
 import pytest
 from anthropic.types.beta import BetaMessage
 
@@ -79,8 +80,6 @@ def test_parse_pdf_titles_footers_and_figure_page(decks):
 def test_pages_that_all_say_the_same_thing_are_not_a_scan():
     """fix/upload-size-proxy: when every line repeats on every page, the header/footer filter used to drop
     all of it and the PDF was rejected as "a scan? OCR is not supported"."""
-    import pymupdf
-
     doc = pymupdf.open()
     for i in range(4):
         page = doc.new_page()
@@ -88,7 +87,59 @@ def test_pages_that_all_say_the_same_thing_are_not_a_scan():
         page.insert_text((60, 100), "Loop gain T = A*beta sets the closed-loop gain.", fontsize=11)
     parsed = parse_pdf(doc.tobytes(), "same.pdf")
     assert [p.text != "" for p in parsed.pages] == [True] * 4
+    assert parsed.pages[0].heading == "Feedback amplifiers (1)"
     assert "Loop gain" in parsed.pages[0].text
+
+
+def test_slide_builds_keep_columns_repeated_bullets_and_numbers():
+    with pymupdf.open() as doc:
+        for i in range(1, 5):
+            page = doc.new_page(width=960, height=540)
+            page.insert_text((45, 55), f"Data structures ({i})", fontsize=32)
+            for x, title, first, second in [(45, "Stacks", "Push", "Pop"), (510, "Queues", "Enqueue", "Dequeue")]:
+                page.insert_text((x, 130), title, fontsize=24)
+                page.insert_text((x, 175), f"- {first} to insert\n- {second} to remove", fontsize=18)
+            page.insert_text((45, 280), str(100 + i), fontsize=18)
+            page.insert_text((45, 520), "CS 101", fontsize=11)
+            page.insert_text((810, 520), f"Page {i} of 4", fontsize=11)
+        parsed = parse_pdf(doc.tobytes())
+    assert not parsed.ocr_pages
+    for i, page in enumerate(parsed.pages, 1):
+        assert page.heading == f"Data structures ({i})"
+        assert page.text.splitlines() == [page.heading, "Stacks", "- Push to insert", "- Pop to remove",
+                                          str(100 + i), "Queues", "- Enqueue to insert", "- Dequeue to remove"]
+
+
+def test_first_slide_without_a_title_keeps_its_first_definition():
+    with pymupdf.open() as doc:
+        page = doc.new_page(width=960, height=540)
+        page.insert_text((50, 100), "- Latency: time needed for a request to finish", fontsize=20)
+        page.insert_text((50, 160), "- Bandwidth: amount of data transferred per second", fontsize=20)
+        parsed = parse_pdf(doc.tobytes())
+    assert parsed.pages[0].heading == ""
+    answer = extractive_answer("What is latency?", _passages(parsed, [1], [0.9]), min_similarity=0.5)
+    assert "time needed" in answer.answer
+    quiz = build_quiz(parsed.title, chunk_pages(parsed.pages), "networking")
+    assert quiz.questions[0].answer == "Latency"
+
+
+def test_mixed_slide_keeps_exact_native_text_when_ocr_works_or_fails(monkeypatch, tmp_path):
+    with pymupdf.open() as doc, pymupdf.open() as image:
+        body = image.new_page(width=740, height=240)
+        body.insert_text((30, 70), "Feedback reduces distortion", fontsize=30)
+        page = doc.new_page(width=960, height=540)
+        page.insert_text((50, 65), "Amplifiers", fontsize=38)
+        page.insert_image(pymupdf.Rect(50, 110, 790, 350), pixmap=body.get_pixmap(dpi=144))
+        page.insert_text((50, 430), "Precise gain = 3.14159265", fontsize=19)
+        data = doc.tobytes()
+    parsed = parse_pdf(data)
+    assert parsed.ocr_pages == [1]
+    assert "Feedback reduces distortion" in parsed.pages[0].text
+    assert parsed.pages[0].text.count("3.14159265") == 1
+    monkeypatch.setenv("TESSDATA_PREFIX", str(tmp_path))
+    fallback = parse_pdf(data)
+    assert not fallback.ocr_pages and any("OCR unavailable" in w for w in fallback.warnings)
+    assert fallback.pages[0].text == "Amplifiers\nPrecise gain = 3.14159265"
 
 
 def test_wrapped_lines_are_joined(decks):
@@ -237,6 +288,90 @@ def test_search_result_blocks_one_block_per_line(decks):
 
 
 # ------------------------------------------------------------------------------------------------ quiz
+def test_r_quiz_uses_the_operator_table_and_worked_examples_only():
+    pages = [
+        Page(1, "R reference\nFall 2026. Reference material: consult alongside weekly readings.\nUniversity",
+             "R reference", "en"),
+        Page(2, "What is in this file\n1. Data types: numeric, logical and character values\n2. Vectors: indexing",
+             "What is in this file", "en"),
+        Page(3, "Arithmetic in R\nOperator\nOperation\n+\naddition\n*\nmultiplication\n%%\nmodulus\n/\ndivision",
+             "Arithmetic in R", "en"),
+        Page(4, "Precedence\n➤1+2*3\n[1] 7\n# Multiplication first\n➤(1+2)*3\n[1] 9",
+             "Precedence", "en"),
+        Page(5, 'Examples\n> f <- function(a, b = 1, d = NULL) {\nprint(paste("Total is now:", a))\n'
+                '# Output: Total is now: 5\n# Q: What would happen?\nTip: Read the arguments carefully.',
+             "Examples", "en"),
+        Page(6, "Strings in R\n• String length: nchar().\n> x <- 'data'\n> nchar(x)\n# Output: 4",
+             "Strings in R", "en"),
+    ]
+    qs = build_quiz("R", chunk_pages(pages), "cs").questions
+    assert [q.page for q in qs] == [3, 3, 4, 4, 6]
+    assert set(qs[0].options) == {"+", "*", "%%", "/"}
+    assert [(q.question, q.answer) for q in qs[2:4]] == [
+        ("What does R return for 1+2*3?", "7"), ("What does R return for (1+2)*3?", "9")]
+    assert grade_rules(qs[-1], "nchar").correct
+    assert not grade_rules(qs[-1], "NCHAR").correct
+
+
+def test_vector_outputs_need_all_values_in_order():
+    page = Page(3, "R functions\n> round(c(1.2, 23.1))\n# Rounded values: 1 23\n> unknown(x)\n[1] 34",
+                "R functions", "en")
+    quiz = build_quiz("R", chunk_pages([page]), "cs")
+    assert len(quiz.questions) == 1
+    assert grade_rules(quiz.questions[0], "1, 23").correct
+    assert not grade_rules(quiz.questions[0], "12 3").correct
+
+
+def test_reading_asks_about_decisions_and_keeps_options_on_the_page():
+    page = Page(2, "Negotiation strategies\n"
+                "• Timing: When asked for a salary early (before an offer), defer the question professionally.\n"
+                "• Research: Use reliable tools to compare salaries for the job title,\nindustry and location.\n"
+                "• Review: When an offer arrives, ask for time to review it in writing.\n"
+                "• Preparation: Check the company's hiring history and financial health.",
+                "Negotiation strategies", "en")
+    other = Page(3, "Travel\n• Luggage: the bags passengers bring with them on board an aircraft.", "Travel", "en")
+    quiz = build_quiz("Readings", chunk_pages([page, other], max_tokens=55), "seminar")
+    qs = [q for q in quiz.questions if q.page == 2]
+    assert len(qs) == 2 and all(q.kind == "mcq" for q in qs)
+    assert "salary early" in qs[0].question and qs[0].answer == "Defer the question professionally."
+    assert "industry and location." in " ".join(qs[0].options)
+    assert all("Luggage" not in q.options for q in qs)
+
+
+def test_prose_and_bilingual_definitions_are_separate_questions():
+    pages = [
+        Page(2, "Networks\nLatency is the time a packet spends in transit. "
+             "The number of bits sent per second is called bitrate.", "Networks", "en"),
+        Page(3, "資料結構\n佇列是指先進先出的資料結構。堆疊是指後進先出的資料結構。", "資料結構", "zh"),
+    ]
+    qs = build_quiz("Notes", chunk_pages(pages), "cs").questions
+    assert {q.answer for q in qs} == {"Latency", "bitrate", "佇列", "堆疊"}
+    assert all("bitrate" not in q.question for q in qs)
+
+
+def test_first_page_with_plain_prose_is_quizzable_but_an_outline_is_not():
+    text = "A cache stores frequently accessed data for faster retrieval. " \
+           "A router transfers packets between different networks."
+    pages = [Page(1, "Networking\n" + text, "Networking", "en"), Page(2, "Outline\n" + text, "Outline", "en")]
+    qs = build_quiz("Notes", chunk_pages(pages), "cs").questions
+    assert {q.answer for q in qs} == {"cache", "router"}
+    assert all(q.page == 1 and "____" in q.question for q in qs)
+
+
+def test_ratio_practice_and_big_o_keep_the_original_context():
+    pages = [
+        Page(2, "Voltage gain\nClosed-loop gain G=1+R2/R1, where R2 is the feedback resistor.", "Voltage gain", "en"),
+        Page(3, "Sorting\nThe average running time is O(n log n), but the worst case takes O(n²).",
+             "Sorting", "en"),
+    ]
+    questions = build_quiz("Notes", chunk_pages(pages), "cs").questions
+    q = questions[0]
+    assert q.answer == "5" and q.options[q.answer_index] == "5"
+    assert "R2 = 8" in q.question and "1+8/2 = 5" in q.explanation
+    assert [q.answer for q in questions if q.page == 3] == ["O(n log n)", "O(n²)"]
+    assert all("worst case" in q.question for q in questions if q.page == 3)
+
+
 def test_rule_quiz_on_sample_decks(decks):
     for key, deck in decks.items():
         chunks = chunk_pages(deck.pages)
@@ -281,10 +416,19 @@ def test_validator_rejects_broken_questions():
     assert fixed[0].answer_index == 2  # the answer text wins over a wrong index
 
 
+def test_validator_rejects_equivalent_options_and_unknown_answer():
+    bad = [_q(options=["1/2", "0.5", "1", "2"], answer="1/2"), _q(answer="unlisted")]
+    kept, rejected = validate(bad, {5}, {"c:x"})
+    assert not kept and len(rejected) == 2
+
+
 @pytest.mark.parametrize("reference,given,ok", [
     ("−R2 / R1", "-R2/R1", True), ("1/2", "0.5", True), ("Time shift 時間平移", "time shift", True),
     ("Time shift 時間平移", "時間平移", True), ("n / m", "n/m", True), ("1 + R2 / R1", "R2/R1", False),
     ("Rolling hash", "linear probing", False), ("X(s − s0)", "", False),
+    ("closed loop gain", "not closed loop gain", False), ("x²", "x2", False), ("x²", "x^2", True),
+    ("100", "101", False), ("hash table", "the hash tables", True),
+    ("Central processing unit (CPU)", "CPU", True), ("Central processing unit (CPU)", "GPU", False),
 ])
 def test_short_answer_rules(reference, given, ok):
     q = _q(kind="short", options=[], answer_index=None, answer=reference)
@@ -333,15 +477,41 @@ def test_claude_quiz_uses_enum_concepts_and_drops_invalid(decks):
             "question": "Gain of an inverting amplifier?", "options": ["−R2/R1", "1 + R2/R1", "R1/R2", "1"],
             "answer_index": 0, "answer": "−R2/R1", "explanation": "p. 5"}
     bad = {**good, "page": 6, "concept_id": "electronics:non-inverting-amplifier", "options": ["a", "a", "b", "c"]}
-    client = fake_client(parsed=[concepts, {"questions": [good, bad]}])
+    mismatched = {**good, "question": "What is the amplifier gain?", "concept_id": bad["concept_id"]}
+    unrelated = {**good, "question": "How many days are in a week?", "options": ["7", "9", "4", "5"],
+                 "answer": "7"}
+    client = fake_client(parsed=[concepts, {"questions": [good, bad, mismatched, unrelated]}])
     qb = build_quiz(deck.title, chunks, "electronics", client=client, cfg=LLMConfig())
     assert qb.mode == "claude" and len(qb.questions) == 1 and qb.rejected[0][0] == "duplicate options"
+    assert [reason for reason, _ in qb.rejected[1:]] == [
+        "concept not taught on cited page", "insufficient support on cited page"]
     assert [c.concept_id for c in qb.concepts] == ["electronics:inverting-amplifier",
                                                    "electronics:non-inverting-amplifier"]
     assert qb.concepts[1].pages == [6]  # page 99 is not in the document
     schema = client.beta.messages.calls[1]["output_format"].model_json_schema()
     enum = schema["$defs"]["QuizQuestion"]["properties"]["concept_id"]["enum"]
     assert enum == ["electronics:inverting-amplifier", "electronics:non-inverting-amplifier"]
+
+
+def test_claude_outage_preserves_completed_groups_and_uses_rules_for_the_rest(decks):
+    deck = decks["opamp"]
+    chunks = chunk_pages(deck.pages)
+    concepts = {"concepts": [{"slug": "amplifiers", "name": "Amplifiers", "pages": [5, 12]}]}
+    q = {"page": 5, "concept_id": "electronics:amplifiers", "kind": "short",
+         "question": "What is the closed-loop gain of an inverting amplifier?", "options": [],
+         "answer_index": -1, "answer": "−R2/R1", "explanation": "Closed-loop gain is −R2/R1."}
+
+    class Outage(FakeMessages):
+        def parse(self, **kw):
+            if not self.parsed:
+                raise LLMUnavailable("disconnected")
+            return super().parse(**kw)
+
+    client = SimpleNamespace(beta=SimpleNamespace(messages=Outage(parsed=[concepts, {"questions": [q]}])))
+    qb = build_quiz(deck.title, chunks, "electronics", client=client)
+    assert qb.mode == "hybrid" and qb.questions[0].source == "claude"
+    assert any(q.source == "rules" and q.page == 12 for q in qb.questions)
+    assert all(any(c.concept_id == q.concept_id and q.page in c.pages for c in qb.concepts) for q in qb.questions)
 
 
 def test_claude_quiz_falls_back_to_rules(decks):

@@ -31,6 +31,7 @@ dependencies = [
     "pymupdf>=1.26",  # PDF text extraction
     "pgvector>=0.4",  # vector column + <=> search in PostgreSQL
     "anthropic>=2.16",  # Claude: cited answers, structured quiz output, refusal fallbacks (optional at runtime)
+    "tessdata-fast-eng>=1.0.0",  # local OCR language data for PyMuPDF
 ]
 
 [dependency-groups]

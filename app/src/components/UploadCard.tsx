@@ -17,10 +17,14 @@ export function UploadCard({
   userId,
   courses,
   onDone,
+  onBusy,
+  perPage = 2,
 }: {
   userId: string;
   courses: string[];
   onDone: (doc: DocumentOut) => void;
+  onBusy?: (busy: boolean) => void;
+  perPage?: number;
 }) {
   const t = useT();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -38,12 +42,13 @@ export function UploadCard({
       return;
     }
     setStep("reading");
+    onBusy?.(true);
     try {
       const doc = await api.upload(userId, file, course.trim() || undefined);
       let questions = doc.n_questions;
       if (!questions) {
         setStep("quiz");
-        questions = (await api.makeQuiz(userId, doc.id)).n_questions;
+        questions = (await api.makeQuiz(userId, doc.id, false, perPage)).n_questions;
       }
       setStep("done");
       setMsg(doc.created ? t.me.uploaded(doc.n_pages, questions) : t.me.already);
@@ -52,6 +57,7 @@ export function UploadCard({
       setStep("idle");
       setError(err);
     } finally {
+      onBusy?.(false);
       if (fileRef.current) fileRef.current.value = "";
     }
   }
@@ -61,6 +67,7 @@ export function UploadCard({
     <div className="space-y-3">
       <input
         list="sb-courses"
+        aria-label={t.me.course}
         value={course}
         onChange={(e) => setCourse(e.target.value)}
         placeholder={t.me.course}

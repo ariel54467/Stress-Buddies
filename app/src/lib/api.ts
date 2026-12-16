@@ -143,7 +143,8 @@ export const api = {
   },
   deleteDocument: (user_id: string, id: number) =>
     request<{ chunks_deleted: number; questions_deleted: number }>("DELETE", `/documents/${id}`, { query: { user_id } }),
-  makeQuiz: (user_id: string, id: number) => post<QuizGenOut>(`/documents/${id}/quiz`, { user_id }),
+  makeQuiz: (user_id: string, id: number, regenerate = false, per_page = 2) =>
+    post<QuizGenOut>(`/documents/${id}/quiz`, { user_id, regenerate, per_page }),
   concepts: (user_id: string) => get<ConceptCatalogOut>("/concepts", { user_id }),
   chat: (user_id: string, message: string, history: ChatTurn[], document_ids?: number[], lang: LangChoice = "auto") =>
     post<ChatOut>("/chat", {
@@ -153,8 +154,8 @@ export const api = {
       lang,
       document_ids: document_ids?.length ? document_ids : null,
     }),
-  nextQuiz: (user_id: string, n: number, concept_id?: string) =>
-    get<QuizOut>("/quiz/next", { user_id, n, concept_id }),
+  nextQuiz: (user_id: string, n: number, concept_id?: string, document_id?: number, kind?: "mcq" | "short") =>
+    get<QuizOut>("/quiz/next", { user_id, n, concept_id, document_id, kind }),
   answer: (
     user_id: string,
     question_id: number,

@@ -2357,6 +2357,7 @@ dependencies = [
     { name = "scikit-learn" },
     { name = "scipy" },
     { name = "sqlalchemy" },
+    { name = "tessdata-fast-eng" },
     { name = "torch", version = "2.14.1+cu130", source = { registry = "https://download.pytorch.org/whl/cu130" }, marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
     { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'linux' and sys_platform != 'win32'" },
     { name = "tqdm" },
@@ -2393,6 +2394,7 @@ requires-dist = [
     { name = "scikit-learn", specifier = ">=1.5" },
     { name = "scipy", specifier = ">=1.13" },
     { name = "sqlalchemy", specifier = ">=2.0" },
+    { name = "tessdata-fast-eng", specifier = ">=1.0.0" },
     { name = "torch", marker = "sys_platform != 'linux' and sys_platform != 'win32'", specifier = ">=2.9" },
     { name = "torch", marker = "sys_platform == 'linux' or sys_platform == 'win32'", specifier = ">=2.9", index = "https://download.pytorch.org/whl/cu130" },
     { name = "tqdm", specifier = ">=4.66" },
@@ -2444,6 +2446,27 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/8a/11/965c6fd8e5cc254f1fe142d547387da17a8ebfd75a3455f637c663fb38a0/terminado-0.18.1.tar.gz", hash = "sha256:de09f2c4b85de4765f7714688fff57d3e75bad1f909b589fde880460c753fd2e", size = 32701, upload-time = "2024-03-12T14:34:39.026Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/6a/9e/2064975477fdc887e47ad42157e214526dcad8f317a948dee17e1659a62f/terminado-0.18.1-py3-none-any.whl", hash = "sha256:a4468e1b37bb318f8a86514f65814e1afc977cf29b3992a4500d9dd305dcceb0", size = 14154, upload-time = "2024-03-12T14:34:36.569Z" },
+]
+
+[[package]]
+name = "tessdata"
+version = "1.0.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/d1/6f/4e0f1abe1598e40f5fe99c71d84869cceecd59807cdcf83865f3e7f19c65/tessdata-1.0.0.tar.gz", hash = "sha256:4e289281e2b01ea7561e53400084210cec17d2a19d2d28a4542977af3e5c6fbe", size = 6414, upload-time = "2023-10-20T21:23:06.093Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/a0/ab/491728fd0db79545a3f7955202b3fa09381c50a20094fb2a0e91b68dac2e/tessdata-1.0.0-py2.py3-none-any.whl", hash = "sha256:801e828d211c71380e26128db8e66fbd649ef0b0cb96f2403fbafe6c8c448ee6", size = 4314921, upload-time = "2023-10-20T21:22:36.441Z" },
+]
+
+[[package]]
+name = "tessdata-fast-eng"
+version = "1.0.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "tessdata" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/67/e5/c18f71b89882b1a1aed5efadba172e0f50aafb7be40680bc7e3ce3c9f0f1/tessdata.fast_eng-1.0.0.tar.gz", hash = "sha256:d792e14a1906e52e46f4549f023835336d99cec39d8bc1206201bde8ce4fb22f", size = 5686, upload-time = "2023-10-20T21:23:08.282Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/8e/cc/26a6a284a2a5ed2b811468a367a5343e2567a39d548457abc600bedaf74e/tessdata.fast_eng-1.0.0-py3-none-any.whl", hash = "sha256:bb578da6398f3abcef6a40079a0d29976fef003c53fd3de4436765ef1e421d60", size = 1983292, upload-time = "2023-10-20T21:23:03.749Z" },
 ]
 
 [[package]]

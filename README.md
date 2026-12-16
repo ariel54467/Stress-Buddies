@@ -113,8 +113,10 @@ exam in 2 days → 15 minutes of mixed mock questions, then a walk*): [Phase 1b 
 
 Keyword search can't match a 中文 question to an English slide, so the hybrid *hurts* strong models.
 "Is this in my notes?" keeps 98% of answerable questions and rejects 8 of 12 that the notes don't
-cover. The rule-based quiz makes 46 questions over 30 of 36 content pages, and every question passes a
-validator: [Phase 2 report](reports/phase2_notes_quiz.md).
+cover. See the [Phase 2 report](reports/phase2_notes_quiz.md) for the original evaluation.
+With the current offline quiz maker at the default two questions per page, the three sample PDFs
+produce 51 questions on 32 of 36 content pages, including seven multiple-choice questions.
+These counts measure coverage. Automatic validation alone cannot verify every answer.
 
 Full tables: [`reports/results/`](reports/results/) · charts: [`reports/figures/`](reports/figures/).
 
@@ -159,6 +161,37 @@ For PostgreSQL: `docker compose up -d db` and set `DATABASE_URL` (see `.env.exam
 For classmates: set `AUTH_REQUIRED=true` (every request needs a sign-in token) and a `SIGNUP_CODE`
 (invite code), and put the app behind HTTPS.
 
+### Reading PowerPoint slides
+
+Export the slides to PDF, preferably one slide per page with selectable text. Upload the PDF under
+**Me → My lecture notes**. Chat citations use the original PDF page numbers. The reader keeps slide
+titles and bullets together, reads common two-column layouts down each column, and filters repeated
+headers and footers. It stores extracted text only.
+
+For scans and large screenshots, the API uses local OCR. The notes list flags pages where OCR contributed
+text (`ocr_pages`) and pages it couldn't read (`pages_without_text`). Check formulas and numbers against
+the slide. OCR can read labels but doesn't interpret diagrams. Uploading an identical file returns its
+existing index, so existing uploads don't change automatically.
+
+English OCR data comes with `uv sync`. To add Chinese OCR, place
+[chi_tra.traineddata](https://github.com/tesseract-ocr/tessdata_fast/raw/refs/heads/main/chi_tra.traineddata)
+or [chi_sim.traineddata](https://github.com/tesseract-ocr/tessdata_fast/raw/refs/heads/main/chi_sim.traineddata)
+in `.venv/share/tessdata/` alongside `eng.traineddata`. Alternatively set `TESSDATA_PREFIX` to a directory
+containing the desired language files. Selectable Chinese text works without additional data.
+
+### Making and practising a quiz
+
+Upload a PDF directly in **Quiz**, or open **Quiz settings** to pick a lecture, question type and
+round length. **All PDFs** mixes lectures for review. A round can be shorter when fewer questions
+match or you recently answered them correctly. Select an option and press **Check** to submit it.
+After the round, expand each result to review its source or use **Retry missed** for another attempt.
+
+To update an existing set, select one PDF, open **Quiz maker**, choose a maximum number of questions
+per page and press **Rebuild quiz**. This uses the
+stored text and preserves past attempts. If no new questions pass validation, the existing set stays
+available. Offline generation is deterministic, so rebuilding unchanged material can give the same
+questions. The offline reader uses worked examples with printed answers and never executes uploaded code.
+
 ### API in 20 seconds
 
 ```bash
@@ -188,6 +221,7 @@ curl -X POST localhost:8000/chat -H "Content-Type: application/json" \
      -d '{"user_id": "student-1", "message": "什麼是虛短路？"}'          # answer + the pages it cites
 curl -X POST localhost:8000/documents/1/quiz -H "Content-Type: application/json" -d '{"user_id": "student-1"}'
 curl "localhost:8000/quiz/next?user_id=student-1&n=5"            # fading concepts first
+curl "localhost:8000/quiz/next?user_id=student-1&n=5&kind=mcq"   # optional kind=mcq or kind=short
 curl -X POST localhost:8000/quiz/answer -H "Content-Type: application/json" \
      -d '{"user_id": "student-1", "question_id": 1, "choice": 2, "response_time": 8}'   # -> /log_answer
 curl -X DELETE "localhost:8000/documents/1?user_id=student-1"
@@ -225,7 +259,7 @@ src/stressbuddies/
   progress.py   weekly progress score + trend test (plateau / decline)
   coach.py      rule-based coach: method + session length, or a break (the bandit may swap the method)
   events.py     the event-log format shared by the datasets and the API
-tests/          258 tests (data, models, mood, coach, bandit, notes, quiz, persona, accounts, API, concurrent
+tests/          Python tests (data, models, mood, coach, bandit, notes, quiz, persona, accounts, API, concurrent
                 loading)
 ```
 

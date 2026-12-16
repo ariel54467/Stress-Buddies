@@ -35,6 +35,12 @@ def normalize(text: str) -> str:
     return "\n".join(ln for ln in lines if ln)
 
 
+def body_lines(text: str, heading: str) -> list[str]:
+    """Untitled slides start with a real bullet, which chat and quizzes must keep."""
+    lines = text.splitlines()
+    return lines[1:] if lines and lines[0] == heading else lines
+
+
 def cjk_count(text: str) -> int:
     return len(CJK_RE.findall(text))
 

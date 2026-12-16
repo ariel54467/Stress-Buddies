@@ -1,5 +1,6 @@
 "use client";
 
+import { withSession } from "@/components/AppShell";
 import { ErrorNote } from "@/components/ErrorNote";
 import { Card, CardSkeleton, Meter, PageTitle, StatTile, cx } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -8,7 +9,9 @@ import { useT } from "@/lib/i18n";
 import { useUser } from "@/lib/session";
 import { useApi } from "@/lib/useApi";
 
-export default function ProgressPage() {
+export default withSession(ProgressPage);
+
+function ProgressPage() {
   const t = useT();
   const { userId: uid } = useUser();
   const progress = useApi(`progress:${uid}`, () => api.progress(uid));

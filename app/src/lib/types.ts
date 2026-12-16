@@ -143,6 +143,7 @@ export type DocumentOut = {
   n_pages: number;
   n_chunks: number;
   pages_without_text: number[];
+  ocr_pages: number[];
   languages: Record<string, number>;
   warnings: string[];
   embedder: string;

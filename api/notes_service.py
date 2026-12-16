@@ -22,7 +22,7 @@ from itertools import zip_longest
 from pathlib import Path
 
 import numpy as np
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy import text as sql
 
 from api.db import Database, DocChunk, DocConcept, Document, QuizAttempt, QuizQuestion
@@ -43,6 +43,7 @@ WEAK_MASTERY = 0.6
 RECENT_CORRECT = timedelta(minutes=30)  # don't re-ask a question answered right this recently
 # used only when models/notes_retrieval.json has no calibrated threshold for the embedder in use
 FALLBACK_MIN_SIMILARITY = {"hashing": 0.15}
+ACTIVE_QUESTION = QuizQuestion.source.in_(("rules", "claude"))
 
 
 class NotFound(LookupError):
@@ -126,6 +127,7 @@ class NotesService:
         doc_title = (title or parsed.title).strip()[:256]
         vecs = self.embedder.embed_passages([embedding_text(c.text, doc_title) for c in chunks])
         info = {"warnings": parsed.warnings, "pages_without_text": parsed.pages_without_text,
+                "ocr_pages": parsed.ocr_pages,
                 "languages": dict(Counter(p.lang for p in parsed.pages if p.text)), "n_chunks": len(chunks)}
         doc = Document(user_id=user_id, course=course_key(course), title=doc_title,
                        filename=Path(filename or "notes.pdf").name[:256], sha256=sha, n_pages=len(parsed.pages),
@@ -155,7 +157,7 @@ class NotesService:
             return {}
         with self.db.Session() as s:
             rows = s.execute(select(QuizQuestion.document_id, func.count()).where(
-                QuizQuestion.document_id.in_(document_ids)).group_by(QuizQuestion.document_id)).all()
+                ACTIVE_QUESTION, QuizQuestion.document_id.in_(document_ids)).group_by(QuizQuestion.document_id)).all()
         return {d: n for d, n in rows}
 
     def delete_document(self, user_id: str, document_id: int) -> dict:
@@ -275,7 +277,7 @@ class NotesService:
         docs = {d.id: d for d in self.documents(user_id)}
         with self.db.Session() as s:
             counts = dict(s.execute(select(QuizQuestion.concept_id, func.count())
-                                    .where(QuizQuestion.document_id.in_(list(docs)))
+                                    .where(ACTIVE_QUESTION, QuizQuestion.document_id.in_(list(docs)))
                                     .group_by(QuizQuestion.concept_id)).all()) if docs else {}
         out: dict[str, dict] = {}
         for c in self.concepts(list(docs)):
@@ -289,20 +291,25 @@ class NotesService:
     def generate_quiz(self, user_id: str, document_id: int, per_page: int = 2, pages: list[int] | None = None,
                       regenerate: bool = False) -> dict:
         doc = self.document(user_id, document_id)
-        if self.question_counts([doc.id]).get(doc.id, 0) and not regenerate:
+        previous = self.question_counts([doc.id]).get(doc.id, 0)
+        if previous and not regenerate:
             return {"document_id": doc.id, "mode": "existing", "note": "already generated; regenerate=true to redo",
-                    "concepts": self.concepts([doc.id]), "n_questions": self.question_counts([doc.id])[doc.id],
+                    "concepts": self.concepts([doc.id]), "n_questions": previous,
                     "rejected": []}
         others = [d.id for d in self.documents(user_id) if d.course == doc.course and d.id != doc.id]
         existing = list({c.concept_id: Concept(c.concept_id, c.name, list(c.pages))
                          for c in self.concepts(others)}.values())
         qb = build_quiz(doc.title, self._chunks(doc.id), doc.course, per_page=per_page,
                         pages=set(pages) if pages else None, existing=existing, client=self.client, cfg=self.llm_cfg)
+        if previous and not qb.questions:
+            return {"document_id": doc.id, "mode": "existing", "note": "no replacements passed validation",
+                    "concepts": self.concepts([doc.id]), "n_questions": previous, "rejected": qb.rejected}
         now = utcnow()
         with self.db.Session.begin() as s:
-            qids = select(QuizQuestion.id).where(QuizQuestion.document_id == doc.id)
-            s.execute(delete(QuizAttempt).where(QuizAttempt.question_id.in_(qids)))
-            s.execute(delete(QuizQuestion).where(QuizQuestion.document_id == doc.id))
+            # Keep attempted questions and their answer history intact. An in-progress round
+            # can still be graded by ID, but new rounds and counts use only the current set.
+            s.execute(update(QuizQuestion).where(QuizQuestion.document_id == doc.id, ACTIVE_QUESTION)
+                      .values(source="old-" + QuizQuestion.source))
             s.execute(delete(DocConcept).where(DocConcept.document_id == doc.id))
             s.add_all([DocConcept(document_id=doc.id, concept_id=c.concept_id, name=c.name, pages=c.pages)
                        for c in qb.concepts])
@@ -314,7 +321,8 @@ class NotesService:
                 "n_questions": len(qb.questions), "rejected": qb.rejected}
 
     def next_questions(self, user_id: str, n: int = 5, document_id: int | None = None,
-                       at: datetime | None = None, concept_id: str | None = None) -> list[dict]:
+                       at: datetime | None = None, concept_id: str | None = None,
+                       kind: str | None = None) -> list[dict]:
         """The plan's review queue: concepts the forgetting model says are fading come first (lowest recall
         first, at most DAILY_REVIEW_CAP), then weak spots (low BKT mastery), then concepts never practised,
         then the rest. One question per concept per round; unanswered questions before repeats.
@@ -324,9 +332,11 @@ class NotesService:
         if document_id is not None and not docs:
             raise NotFound(f"no document {document_id} for user {user_id!r}")
         doc_ids = [d.id for d in docs]
-        q_filter = [QuizQuestion.document_id.in_(doc_ids)]
+        q_filter = [ACTIVE_QUESTION, QuizQuestion.document_id.in_(doc_ids)]
         if concept_id is not None:
             q_filter.append(QuizQuestion.concept_id == concept_id)
+        if kind is not None:
+            q_filter.append(QuizQuestion.kind == kind)
         with self.db.Session() as s:
             questions = list(s.scalars(select(QuizQuestion).where(*q_filter)
                                        .order_by(QuizQuestion.document_id, QuizQuestion.page, QuizQuestion.id)))
@@ -406,7 +416,9 @@ class NotesService:
             raise ValueError("multiple-choice question: send `choice` (0-3)")
         if q.kind == "short" and not (answer or "").strip():
             raise ValueError("short-answer question: send `answer`")
-        page_text = next((c.text for c in self._chunks(doc.id) if c.page == q.page), "")
+        page_text = ""
+        if q.kind == "short" and self.client is not None:
+            page_text = "\n".join(c.text for c in self._chunks(doc.id) if c.page == q.page)
         g = grade(Question(q.page, q.concept_id, q.kind, q.question, list(q.options), q.answer_index, q.answer,
                            q.explanation, q.lang, q.source),
                   choice=choice, answer=answer, client=self.client if q.kind == "short" else None,
