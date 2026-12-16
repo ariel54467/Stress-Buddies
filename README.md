@@ -1,12 +1,18 @@
-# Stress Buddies
+# Stress Buddies · Bilingual study assistant
 
-Turn lecture PDFs into practice quizzes, ask questions with page citations, and see which topics to review next. Stress Buddies uses your answers to estimate both **what you’ve mastered** and **what you might forget**.
+Upload lecture slides, take a quiz and trace each answer back to the page it came from. Stress Buddies helps students at National Tsing Hua University review material in English, Traditional Chinese or a mix of both.
 
-Built for students at National Tsing Hua University (NTHU) who study in English, Traditional Chinese, or a mix of both. You can run the app locally without an API key or a GPU.
+[Run locally](#quick-start) · [Try a sample lecture](#try-a-sample-lecture) · [Explore the models](#how-it-works) · [Review the evaluations](#results) · [Run the tests](#run-checks)
 
-[Quick start](#quick-start) · [Try a sample lecture](#try-a-sample-lecture) · [How it works](#how-it-works) · [Results](#results) · [Development](#development)
+**Can the app find the right slide?** On 126 questions across three sample lectures, Qwen3 embeddings ranked a correct page first **89.7%** of the time, compared with **61.1%** for BM25 keyword search. [Compare all retrieval methods](reports/results/notes_retrieval_results.md). The quick start uses a lighter hashing model. To try Qwen3, switch the [embedding setting](#configuration-and-privacy).
 
 ![Stress Buddies quiz with the lecture selector, question type, round length, and an operational amplifier question from page 3](docs/images/quiz.png)
+
+## Follow one answer through the app
+
+- **Generate a question.** The [Python quiz generator](src/stressbuddies/notes/quiz.py) keeps the source page with each question. Try “What is slew rate?” in Chat with the sample lecture and check the citation on page 13.
+- **Schedule a review.** The FastAPI backend tracks recall with LightGBM and mastery with Bayesian Knowledge Tracing. A student who has mastered a topic can still need a reminder after a long break.
+- **Check the experience.** The [browser test](scripts/e2e_ui.py) drives the Next.js app through an upload, a quiz and a citation check. The local setup works without a GPU or an API key.
 
 ## Quick start
 
