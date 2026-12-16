@@ -1,287 +1,208 @@
-# Stress Buddies 🧠📚
+# Stress Buddies
 
-> A casual AI study friend that reads your lecture notes, quizzes you, and uses ML to predict
-> **what you're about to forget** and **which topics you haven't really mastered**.
+Turn lecture PDFs into practice quizzes, ask questions with page citations, and see which topics to review next. Stress Buddies uses your answers to estimate both **what you’ve mastered** and **what you might forget**.
 
-## The problem
+Built for students at National Tsing Hua University (NTHU) who study in English, Traditional Chinese, or a mix of both. You can run the app locally without an API key or a GPU.
 
-Students cram. They re-read what they already know and forget what they don't notice slipping away:
-"I knew op-amps two weeks ago…" A good study partner would notice *before* the exam, quiz you at the
-right moment, and tell you what matters most. Flashcard apps schedule reviews, but they don't read your
-lecture slides, don't know your exam, and don't talk like a friend.
+[Quick start](#quick-start) · [Try a sample lecture](#try-a-sample-lecture) · [How it works](#how-it-works) · [Results](#results) · [Development](#development)
 
-## Users
-
-Me and my classmates at **NTHU** (EECS courses: circuits, signals, …), studying on phones,
-in English, 中文 or a mix.
-
-## The 3 ML models
-
-| # | Model | Question it answers | Status |
-|---|---|---|---|
-| 1 | **Forgetting model** (study brain) | "What's the chance you still remember op-amps right now / on Friday?" → schedules reviews when recall drops below 90% | ✅ Phase 1: HLR (from scratch) + LightGBM, served by the API |
-| 2 | **Knowledge tracing** (study brain) | "Have you *mastered* Laplace transforms, or did you get lucky?" | ✅ Phase 1: BKT (from scratch, served) + DKT (LSTM, offline) |
-| 3 | **Mood model** (mood brain) | "Energy low, but scores up 15% this week": motivated / okay / tired / stressed / frustrated from check-ins, chat and study habits | ✅ Phase 1b: fine-tuned multilingual transformer (GoEmotions) + check-ins + study-habit rules |
-
-A **coach** combines both brains with the days left until the exam and suggests what to do next
-("10-minute flashcard round, then take a break"). 12 rules, each answer explains itself. Phase 4c adds
-a **contextual bandit**: every study tip is logged with its odds, a small share tries another study method
-(and says so), and a learned policy may take over once the logs show it clearly works better.
-**Progress tracking** gives a weekly score and spots a plateau.
-
-**Chat with your notes + quizzes** (Phase 2):
-
-- Upload a lecture PDF, ask about it in English, 中文 or a mix, and get answers that **cite the page**.
-- Get **quiz questions tagged with concepts**. Every answer feeds models 1 and 2, and the quiz puts what
-  the forgetting model says is fading first.
-- Search uses **Qwen3-Embedding-0.6B**, picked from 13 setups on 126 test questions, with pgvector in
-  PostgreSQL.
-- Answers and questions come from **Claude** when an API key is set. Without one, the app still works:
-  it quotes the notes and makes rule-based questions.
-
-**The app** (Phase 3): Today / Chat / Quiz / Progress on your phone, and a buddy that texts like a friend
-in English, 中文 or mixed. *"Psst, you're about to forget op-amps. 2-minute review?"* comes with the reason
-(*"54% chance you'll forget it by Monday"*). Praise comes from your real answers (*"You finally nailed
-Laplace transforms — 3 in a row 🔥"*). A check-in (*"How's your brain today? 🔋 / 🪫"*) sets the session
-length.
-
-## Status
-
-| Phase | Weeks | Status |
-|---|---|---|
-| 0 · Setup | 1 | ✅ repo, uv env (Python 3.12, PyTorch + CUDA on RTX 5050), layout, reading notes |
-| 1 · ML core | 2-6 | ✅ data + EDA, forgetting model, knowledge tracing, FastAPI + Postgres |
-| 1 upgrade · faster + more accurate ML | - | ✅ training 13 → 4 min, better served models, API up to 4.6x faster |
-| 1b · Mood brain + coach | 7-8 | ✅ mood detection (text + check-in + habits), distress guardrail, progress tracking, coach |
-| 2 · Study brain (PDF chat + quizzes) | 9-10 | ✅ PDF → pgvector search (6 embedders compared), answers cite pages, quizzes feed the models (Claude path built, not yet run live: no API key here) |
-| 3 · UI & personality | 11-13 | ✅ M8 four screens (Next.js + Tailwind, mobile first) · M9 buddy personality (en / 中文 / mixed) · M10 login, streaks, dark mode, the ML explained on screen ("done when a classmate uses it unaided" needs the beta) |
-| 4 · Beta & retrain on our own data | 14+ | 🚧 4a ✅ ready for the class beta ([guide](docs/beta_guide.md)): feedback, consent, launcher, admin tools · 4b ✅ retrain pipeline (`scripts/retrain_own_data.py`; dry run on simulated students) · 4c ✅ bandit coach: tips logged with their odds, opt-in exploration, learned policy behind a gate (`scripts/coach_bandit.py`; dry run: needs ~5,000 tips, not one beta) · the beta itself needs classmates |
-
-Per-part reports (what works, what doesn't, and why): [`reports/`](reports/README.md).
-
-## Results so far
-
-**Forgetting model:** Duolingo data (12.9M reviews), **test = last 10% of time** (no peeking at the future).
-
-| Model | Log-loss ↓ | AUC ↑ | Notes |
-|---|---|---|---|
-| Always predict the average | 0.3154 | 0.500 | baseline |
-| Global forgetting curve | 0.3148 | 0.534 | baseline |
-| Half-life regression (ours, NumPy / PyTorch GPU) | 0.6268 | 0.537 | reproduces the paper's MAE 0.127 / AUC 0.537 (paper: 0.128 / 0.538) but over-confident |
-| LightGBM, Phase 1 version | 0.3013 | 0.650 | first served model |
-| **LightGBM, portable + recent form** (served) | **0.3005** | **0.651** | trained per answer; XGBoost (GPU) and an MLP (GPU) tie with it |
-
-Known issue: these Duolingo-trained curves are flat, so the fixed "review below 90%" rule mostly says
-"now" or "not within a year". Details and the plan: [M2/M3 report](reports/phase1_m2_m3_forgetting.md).
-
-**Knowledge tracing:** ASSISTments 2009, test = students never seen in training.
-
-| Model | AUC (clean data) | AUC (duplicated rows, as in early papers) |
-|---|---|---|
-| PFA baseline | 0.705 | 0.699 |
-| **BKT** (ours, EM from scratch), per-concept parameters | **0.714** | 0.708 |
-| BKT when every concept is new (the app's case): same start for all | 0.678 | 0.684 |
-| **BKT when every concept is new: personal start** (served) | **0.704** | 0.705 |
-| **DKT** (bigger LSTM + response times, GPU) | **0.755** | 0.827 |
-
-**Phase 1 upgrade** ([report](reports/phase1_upgrade.md)): forgetting training 13.3 → 3.6 min (HLR on the
-GPU), served forgetting model 0.3013 → 0.3005 log-loss, BKT for new concepts 0.678 → 0.704 AUC, and the
-API's `/coach` 366 → 79 ms for a user with 2,000 answers.
-
-**Mood from chat text (Phase 1b):** GoEmotions collapsed to 5 states, official test split; plus 60
-hand-written study-chat messages (English / 中文 / mixed) as a sanity check.
-
-| Model | Macro-F1 ↑ | Study chat: en / 中文 / mixed |
-|---|---|---|
-| TF-IDF + logistic regression | 0.626 | 0.76 / 0.40 / 0.40 |
-| Fine-tuned DistilBERT (English) | 0.666 | 0.96 / 0.40 / 0.33 |
-| **Fine-tuned multilingual MiniLM** (served, 28 ms a message on CPU) | **0.682** | 0.88 / **0.85** / 0.67 |
-
-The coach turns mood + progress + what's fading + days to the exam into one suggestion (e.g. *stressed,
-exam in 2 days → 15 minutes of mixed mock questions, then a walk*): [Phase 1b report](reports/phase1b_mood_coach.md).
-
-**Finding the right slide (Phase 2):** 126 questions (English / 中文 / mixed) about 3 sample lectures
-(46 pages), share where the top result is a correct page.
-
-| Search | All | 中文 questions | CPU per query |
-|---|---|---|---|
-| BM25 keywords | 0.611 | 0.500 | <1 ms |
-| multilingual-e5-small / e5-base | 0.714 / 0.746 | 0.548 / 0.571 | 8 / 18 ms |
-| bge-m3 | 0.849 | 0.762 | 56 ms |
-| **Qwen3-Embedding-0.6B** (served) | **0.897** | **0.810** | 102 ms |
-| Qwen3 + BM25 (hybrid) | 0.714 | 0.548 | 102 ms |
-
-Keyword search can't match a 中文 question to an English slide, so the hybrid *hurts* strong models.
-"Is this in my notes?" keeps 98% of answerable questions and rejects 8 of 12 that the notes don't
-cover. See the [Phase 2 report](reports/phase2_notes_quiz.md) for the original evaluation.
-With the current offline quiz maker at the default two questions per page, the three sample PDFs
-produce 51 questions on 32 of 36 content pages, including seven multiple-choice questions.
-These counts measure coverage. Automatic validation alone cannot verify every answer.
-
-Full tables: [`reports/results/`](reports/results/) · charts: [`reports/figures/`](reports/figures/).
+![Stress Buddies quiz with the lecture selector, question type, round length, and an operational amplifier question from page 3](docs/images/quiz.png)
 
 ## Quick start
 
-Install [uv](https://docs.astral.sh/uv/) first (Windows: `winget install --id=astral-sh.uv -e`), then
-**quit and reopen VS Code** (or your terminal app). Terminals opened inside an already-running VS Code
-keep the old PATH and say `'uv' is not recognized`.
+Install [uv](https://docs.astral.sh/uv/) and [Node.js](https://nodejs.org/) with npm. The project uses Python 3.12 and was tested with Node.js 22. The repository includes the recall and mastery models, plus three sample lectures.
 
-```bash
-# 1. environment (installs Python 3.12 + everything in uv.lock; first run downloads ~2 GB for CUDA torch)
-uv sync
+### 1. Clone and install
 
-# 2. data (~395 MB download, ~1 min preprocessing)
+```sh
+git clone https://github.com/ariel54467/stress-buddies.git
+cd stress-buddies
+uv sync --locked
+```
+
+The first install can download several gigabytes of Python packages, including PyTorch. You can skip dataset downloads and training to try the app.
+
+### 2. Start the API
+
+Create a file named `.env` in the repository root with these three lines. This setup keeps quiz generation and search local, uses SQLite, and requires sign-in for personal data.
+
+```dotenv
+STRESSBUDDIES_LLM=offline
+NOTES_EMBEDDER=hashing
+AUTH_REQUIRED=true
+```
+
+Run the API from the repository root and leave this terminal open.
+
+```sh
+uv run --locked --env-file .env uvicorn api.main:app --host 127.0.0.1 --port 8000
+```
+
+Check [API health](http://127.0.0.1:8000/health) for `"status": "ok"` and the active models. The [interactive API docs](http://127.0.0.1:8000/docs) list the endpoints and request formats.
+
+### 3. Start the web app
+
+Open a second terminal in the repository root.
+
+```sh
+cd app
+npm ci
+npm run dev -- --hostname localhost
+```
+
+Open **[localhost:3000](http://localhost:3000)** and create a local account. The Next.js app forwards `/api` requests to FastAPI on port 8000.
+
+## Try a sample lecture
+
+1. Open **Quiz** and choose [`data/samples/opamp.pdf`](data/samples/opamp.pdf). Leave **Max questions per page** at 2. The offline quiz maker generates 16 questions from this lecture.
+2. Choose **Mixed** and **Up to 5 questions**. Select an answer and press **Check**. The feedback shows the source page, your estimated recall, and your mastery of that topic.
+3. At the end of the round, expand an answer to review the explanation. **Retry missed** gives you another attempt at just the questions you missed.
+4. Open **Chat** and ask *What is slew rate?* In the local demo, the app quotes the definition from **page 13**. Select the citation to see the passage.
+5. Visit **Progress** for a breakdown by topic and **Today** for a suggested study session. You can set an exam date or change the interface language in **Me**.
+
+For more examples, try [Laplace transforms](data/samples/laplace.pdf) for formulas and [hashing](data/samples/hashing.pdf) for Chinese and English terminology.
+
+<details>
+<summary>Quiz settings, scanned slides, and troubleshooting</summary>
+
+- **Question pool vs. round length.** Choose a limit of 1 to 4 saved questions per page. A round draws from those saved questions. Filtering by lecture or question type can shorten the round. Correctly answered questions rest for 30 minutes.
+- **Rebuilding a quiz.** Select one PDF, open **Quiz maker**, and choose **Rebuild quiz**. The app keeps past attempts. If no replacement questions pass validation, it keeps the previous set. Rebuilding unchanged material offline can produce the same questions.
+- **PowerPoint and scans.** Export one slide per PDF page, preferably with selectable text. The default upload limit is 30 MB. **Me → My lecture notes** lists pages that used OCR or had no readable text. Check formulas and diagrams against the original slide.
+- **Chinese OCR.** Selectable Chinese text works directly. For scans, put [Traditional Chinese](https://github.com/tesseract-ocr/tessdata_fast/raw/refs/heads/main/chi_tra.traineddata) or [Simplified Chinese](https://github.com/tesseract-ocr/tessdata_fast/raw/refs/heads/main/chi_sim.traineddata) language files alongside `eng.traineddata` in `.venv/share/tessdata/`, or point `TESSDATA_PREFIX` at the directory containing them. Existing uploads retain their original extracted text.
+
+</details>
+
+## How it works
+
+**From PDF to question.** The [notes pipeline](src/stressbuddies/notes/) extracts text, keeps page numbers, and groups passages by topic. The [quiz maker](src/stressbuddies/notes/quiz.py) builds questions from definitions, formulas, worked examples, and R console output. It checks for duplicate prompts, equivalent numeric choices, invalid answer keys, and answers exposed in the prompt. Uploaded code is never executed.
+
+**From answer to review.** Each attempt records the concept, timestamp, correctness, and response time. Two models use that history to answer different questions.
+
+| Question | Model | How the app uses it |
+| --- | --- | --- |
+| Can I recall this today? | [LightGBM](src/stressbuddies/forgetting/) | Ranks topics by predicted recall, with fading topics first. |
+| Have I learned this concept? | [Bayesian Knowledge Tracing](src/stressbuddies/tracing/) | Updates mastery after each answer and identifies weak topics. |
+
+The [coach](src/stressbuddies/coach.py) combines review priorities, recent progress, check-ins, and exam timing to suggest a session or a break. A topic can have high mastery and still be due for review after a long gap.
+
+## Configuration and privacy
+
+Edit the root `.env` and restart the API to change the demo. See [`.env.example`](.env.example) for all options.
+
+| Goal | Setting |
+| --- | --- |
+| Search across languages | Set `NOTES_EMBEDDER=qwen3-0.6b`. The first use downloads about 1.2 GB. Keyword search works best when the question and slide share words. |
+| Enable Claude | Set `STRESSBUDDIES_LLM=auto` and provide `ANTHROPIC_API_KEY` to the API. Claude can write explanations, generate quizzes, and check short answers. |
+| Use PostgreSQL with pgvector | Run `docker compose up -d db` and set `DATABASE_URL` to the local development URL in [`.env.example`](.env.example). |
+| Point the web app at a different API | Set `API_URL` in `app/.env.local` and restart Next.js. See the [example](app/.env.example). |
+
+The server stores extracted text, embeddings, quiz questions, and study history. It discards the uploaded PDF. Removing a lecture deletes its indexed content and questions while retaining learning history. Chat history stays in the browser tab. Mood tracking is opt-in.
+
+**When Claude is enabled**, the API can send lecture content, chat messages, and submitted answers to Anthropic. Keep credentials out of Git. Before sharing a deployment, follow the [class beta guide](docs/beta_guide.md) for sign-in, invitations, and hosting.
+
+## Results
+
+These are offline evaluations. They describe model performance on the listed datasets. The effect on students’ exam results has yet to be measured.
+
+| Task | Evaluation | Result |
+| --- | --- | --- |
+| [Find the right slide](reports/results/notes_retrieval_results.md) | 126 English, Chinese, and mixed-language questions on three sample lectures | Qwen3 found a correct page first **89.7%** of the time, compared with **61.1%** for BM25. |
+| [Predict recall](reports/results/forgetting_results.md) | Duolingo, last 10% of reviews by time | LightGBM log loss **0.3005**, compared with **0.3154** for the average prediction. Lower is better. |
+| [Trace mastery](reports/results/tracing_results.md) | ASSISTments 2009, unseen students and new concepts | BKT with a personalized starting estimate reached **0.704 AUC**, compared with **0.678** for a shared starting estimate. |
+| [Classify chat mood](reports/results/mood_text_results.md) | GoEmotions test split, grouped into five states | Fine-tuned multilingual MiniLM reached **0.684 macro-F1**. The demo uses keyword rules unless trained weights are available. |
+
+**Quiz coverage.** The offline generator produced 51 questions across 32 of 36 content pages in the three sample PDFs, including seven multiple-choice questions. This measures coverage. Review the cited page when an answer seems ambiguous.
+
+**Known limitations.** The [recall model](reports/phase1_m2_m3_forgetting.md) learned from language practice, so its suggested review dates can be too early or too far away for lecture material. The [retraining](reports/phase4b_retrain.md) and [adaptive coaching](reports/phase4c_bandit_coach.md) experiments used simulated students. The Claude integration has automated tests with simulated responses.
+
+## Development
+
+| Directory | Contents |
+| --- | --- |
+| [`app/`](app/) | Next.js, React, TypeScript, and Tailwind CSS |
+| [`api/`](api/) | FastAPI routes, authentication, database, and model services |
+| [`src/stressbuddies/`](src/stressbuddies/) | PDF processing, retrieval, quiz generation, learning models, and coaching |
+| [`data/`](data/) · [`models/`](models/) | Sample lectures, dataset sources, trained artifacts, and fallback behavior |
+| [`scripts/`](scripts/) · [`tests/`](tests/) | Training, evaluation, beta tools, API tests, and browser checks |
+| [`notebooks/`](notebooks/) · [`reports/`](reports/README.md) | Worked examples, experiment results, and design decisions |
+
+<details>
+<summary>Call the quiz API directly</summary>
+
+For the local demo, sign in with `POST /auth/login` and use the returned `token` as a bearer token. The following Python example uses the account and lecture from the walkthrough. Run it in a Python session started with `uv run python` from the repository root.
+
+```python
+from getpass import getpass
+
+import requests
+
+base = "http://127.0.0.1:8000"
+client = requests.Session()
+login = client.post(f"{base}/auth/login", json={
+    "username": input("Username: "),
+    "password": getpass(),
+})
+login.raise_for_status()
+account = login.json()
+client.headers["Authorization"] = f"Bearer {account['token']}"
+user = {"user_id": account["user_id"]}
+
+quiz = client.get(f"{base}/quiz/next", params={**user, "n": 5, "kind": "mcq"})
+quiz.raise_for_status()
+for item in quiz.json()["items"]:
+    print(item["question_id"], item["question"], item["options"])
+```
+
+Omit `kind` for a mixed round or use `short` for short answers. An empty list means no matching questions are currently due or available.
+
+| Action | Endpoint |
+| --- | --- |
+| Upload a lecture | `POST /documents` with multipart fields `user_id`, `file`, and optional `course` |
+| Generate questions | `POST /documents/{document_id}/quiz` with `user_id`, optional `per_page`, and `regenerate` |
+| Check and record an answer | `POST /quiz/answer` with `user_id`, `question_id`, and either `choice` (0–3) or `answer` (text) |
+| Ask about a lecture | `POST /chat` with `user_id`, `message`, and optional `document_ids` |
+| Inspect learning history | `GET /mastery`, `GET /next_reviews`, or `GET /progress` with the `user_id` query parameter |
+
+</details>
+
+### Run checks
+
+From the repository root, run the Python tests and the web app checks.
+
+```sh
+uv run --locked pytest
+npm --prefix app run lint
+npm --prefix app run build
+```
+
+With both servers running against a disposable database, run the [browser walkthrough](scripts/e2e_ui.py). It creates a test account, uploads sample PDFs, completes a quiz, checks citations, and deletes the test account. It uses Edge, Chrome, or Playwright Chromium.
+
+```sh
+uv run --with playwright python scripts/e2e_ui.py
+```
+
+<details>
+<summary>Reproduce the ML experiments</summary>
+
+Run these from the repository root. They download training data and model candidates, then regenerate files in `models/` and `reports/`. See the [dataset guide](data/README.md) and [model inventory](models/README.md) for details.
+
+```sh
 uv run python scripts/download_data.py
 uv run python scripts/prepare_data.py
-
-# 3. train (with a GPU: forgetting ~4 min, knowledge tracing ~1.5 min, mood text ~12 min
-#    + ~0.8 GB of pretrained transformer downloads on the first run)
 uv run python scripts/train_forgetting.py
 uv run python scripts/train_tracing.py
 uv run python scripts/train_mood.py
-uv run python scripts/eval_retrieval.py   # picks the notes search model (~1 min; downloads ~5 GB of candidates)
-
-# optional: Claude for written answers + quiz questions (without it, the API works offline)
-# set ANTHROPIC_API_KEY=sk-ant-...        (Windows cmd; `export` on macOS/Linux)
-
-# 4. test
-uv run pytest                                              # SQLite
-uv run --with pgserver python scripts/test_postgres.py     # same API tests on a real PostgreSQL 16
-
-# 5. run the API, then open http://127.0.0.1:8000/docs
-uv run uvicorn api.main:app --reload
-
-# 6. the app (Node.js 20+): http://localhost:3000, or the "Network" address on your phone (same Wi-Fi)
-cd app && npm install && npm run dev
+uv run python scripts/eval_retrieval.py
 ```
 
-The API runs even before step 2-3: it falls back to built-in default model weights, keyword rules for
-chat mood, and keyword search for notes (`NOTES_EMBEDDER=hashing`, no download).
-For PostgreSQL: `docker compose up -d db` and set `DATABASE_URL` (see `.env.example`).
-For classmates: set `AUTH_REQUIRED=true` (every request needs a sign-in token) and a `SIGNUP_CODE`
-(invite code), and put the app behind HTTPS.
+Use `uv run --with pgserver python scripts/test_postgres.py` to run the API tests against PostgreSQL.
 
-### Reading PowerPoint slides
+</details>
 
-Export the slides to PDF, preferably one slide per page with selectable text. Upload the PDF under
-**Me → My lecture notes**. Chat citations use the original PDF page numbers. The reader keeps slide
-titles and bullets together, reads common two-column layouts down each column, and filters repeated
-headers and footers. It stores extracted text only.
+<details>
+<summary>Research references</summary>
 
-For scans and large screenshots, the API uses local OCR. The notes list flags pages where OCR contributed
-text (`ocr_pages`) and pages it couldn't read (`pages_without_text`). Check formulas and numbers against
-the slide. OCR can read labels but doesn't interpret diagrams. Uploading an identical file returns its
-existing index, so existing uploads don't change automatically.
-
-English OCR data comes with `uv sync`. To add Chinese OCR, place
-[chi_tra.traineddata](https://github.com/tesseract-ocr/tessdata_fast/raw/refs/heads/main/chi_tra.traineddata)
-or [chi_sim.traineddata](https://github.com/tesseract-ocr/tessdata_fast/raw/refs/heads/main/chi_sim.traineddata)
-in `.venv/share/tessdata/` alongside `eng.traineddata`. Alternatively set `TESSDATA_PREFIX` to a directory
-containing the desired language files. Selectable Chinese text works without additional data.
-
-### Making and practising a quiz
-
-Upload a PDF directly in **Quiz**, or open **Quiz settings** to pick a lecture, question type and
-round length. **All PDFs** mixes lectures for review. A round can be shorter when fewer questions
-match or you recently answered them correctly. Select an option and press **Check** to submit it.
-After the round, expand each result to review its source or use **Retry missed** for another attempt.
-
-To update an existing set, select one PDF, open **Quiz maker**, choose a maximum number of questions
-per page and press **Rebuild quiz**. This uses the
-stored text and preserves past attempts. If no new questions pass validation, the existing set stays
-available. Offline generation is deterministic, so rebuilding unchanged material can give the same
-questions. The offline reader uses worked examples with printed answers and never executes uploaded code.
-
-### API in 20 seconds
-
-```bash
-curl -X POST localhost:8000/log_answer -H "Content-Type: application/json" \
-     -d '{"user_id": "student-1", "concept_id": "op-amps", "correct": true, "response_time": 6.5}'
-curl "localhost:8000/predict_recall?user_id=student-1&concept_id=op-amps&at=2026-12-04T20:00:00Z"
-curl "localhost:8000/next_reviews?user_id=student-1"
-curl "localhost:8000/mastery?user_id=student-1"
-curl -X POST localhost:8000/weak_spots -H "Content-Type: application/json" \
-     -d '{"user_id": "student-1", "exam_weights": {"op-amps": 40, "laplace": 30}}'
-
-# Phase 1b: mood (opt-in), progress, coach
-curl -X PUT localhost:8000/settings -H "Content-Type: application/json" \
-     -d '{"user_id": "student-1", "mood_tracking": true, "exam_date": "2026-12-10"}'
-curl -X POST localhost:8000/checkin -H "Content-Type: application/json" \
-     -d '{"user_id": "student-1", "energy": 2, "stress": 4}'
-curl -X POST localhost:8000/mood/text -H "Content-Type: application/json" \
-     -d '{"user_id": "student-1", "text": "後天就要考試了，好緊張"}'
-curl "localhost:8000/progress?user_id=student-1"
-curl -X POST localhost:8000/coach -H "Content-Type: application/json" \
-     -d '{"user_id": "student-1", "exam_weights": {"op-amps": 40, "laplace": 30}}'
-curl -X DELETE "localhost:8000/mood?user_id=student-1"     # mood data is yours to delete
-
-# Phase 2: upload a lecture PDF -> chat with citations -> quiz (a sample deck is in data/samples/)
-curl -F user_id=student-1 -F course=EE2xxx -F "file=@data/samples/opamp.pdf" localhost:8000/documents
-curl -X POST localhost:8000/chat -H "Content-Type: application/json" \
-     -d '{"user_id": "student-1", "message": "什麼是虛短路？"}'          # answer + the pages it cites
-curl -X POST localhost:8000/documents/1/quiz -H "Content-Type: application/json" -d '{"user_id": "student-1"}'
-curl "localhost:8000/quiz/next?user_id=student-1&n=5"            # fading concepts first
-curl "localhost:8000/quiz/next?user_id=student-1&n=5&kind=mcq"   # optional kind=mcq or kind=short
-curl -X POST localhost:8000/quiz/answer -H "Content-Type: application/json" \
-     -d '{"user_id": "student-1", "question_id": 1, "choice": 2, "response_time": 8}'   # -> /log_answer
-curl -X DELETE "localhost:8000/documents/1?user_id=student-1"
-```
-
-## Project layout
-
-```
-api/            FastAPI service: endpoints, database (answer events, mood, documents + pgvector chunks,
-                quizzes), SQL schema
-app/            the web app (Phase 3): Next.js + Tailwind, screens Today / Chat / Quiz / Progress / Me
-                (see app/README.md)
-data/           raw + processed datasets (not in git; see data/README.md); samples/ = 3 demo lecture PDFs
-models/         trained models (small ones in git; see models/README.md)
-notebooks/      01 EDA · 02 forgetting model · 03 knowledge tracing · 04 API demo · 05 mood + coach
-                · 06 notes chat + quiz
-reports/        per-part reports, results tables, figures
-scripts/        download / prepare / train (forgetting, tracing, mood) / eval_retrieval / test_postgres
-                / e2e_ui (drives the app in a phone-sized browser) / beta_server, beta_admin, check_claude
-                / retrain_own_data, coach_bandit (Phase 4)
-docs/           reading notes (HLR, BKT, DKT, FSRS) + beta_guide.md (running the class beta)
-src/stressbuddies/
-  data/         dataset download + preprocessing (leak-free features, splits)
-  forgetting/   baselines, HLR, LightGBM/XGBoost, MLP, scheduler, served-model loader
-  tracing/      BKT, PFA, DKT, weak-spot detection
-  mood/         mood states, text model, distress guardrail, study-habit rules, fusion
-  notes/        PDF parsing, chunking, embeddings, search, cited answers (Claude / offline), quiz
-                generation + validation + grading, prompts/, sample lectures + retrieval test set
-  retrain.py    Phase 4: retrain on our own answer log + compare with the public models (time split)
-  simulation.py a SIMULATED class (known forgetting rule) to dry-run the retraining before the beta
-  bandit.py     Phase 4c: the coach's exploration, rewards from the logs, LinUCB, off-policy scoring, the gate
-  coach_sim.py  SIMULATED students with a known "which method works when", to dry-run the bandit
-  persona/      the buddy (Phase 3): persona.md = Claude's personality (one file), lines.toml = every other
-                line in en / 中文 / mixed, praise from real data (wins.py), nudges (nudges.py)
-  progress.py   weekly progress score + trend test (plateau / decline)
-  coach.py      rule-based coach: method + session length, or a break (the bandit may swap the method)
-  events.py     the event-log format shared by the datasets and the API
-tests/          Python tests (data, models, mood, coach, bandit, notes, quiz, persona, accounts, API, concurrent
-                loading)
-```
-
-## Design rules we follow
-
-- **Event log = dataset format** (`user_id, concept_id, timestamp, correct, response_time`), so our own
-  data plugs straight into retraining (Phase 4).
-- **Split by user and time, never randomly**; every history feature uses only the past.
-- **Judge by log-loss and AUC**, not accuracy or MAE (~90% of answers are right, so those are easy to game).
-- **Mood brain guardrails (built in Phase 1b, tested):** a study buddy, not a therapist: no diagnoses;
-  a separate, conservative distress check stops study tips and shows NTHU counselling and helpline
-  contacts (1925 / 1995 / 1980); mood tracking is opt-in, chat text is never stored, `DELETE /mood`
-  removes everything. The same check runs first on every notes-chat message.
-- **Every answer about your notes cites its page**; a question the notes don't cover gets "I couldn't
-  find this", not an invented answer. Uploaded PDFs are kept only as text, and `DELETE /documents/{id}`
-  removes them.
-- **Your data is yours (Phase 3):** one check on every endpoint makes each request about the signed-in
-  user only; passwords are scrypt-hashed and sign-in tokens are stored only as hashes; **Delete my
-  account** removes everything. Every number on screen says where it comes from ("38% chance you've
-  forgotten it, forgetting model").
-
-## References
+See the [reading notes](docs/reading_notes.md) for explanations of the learning models and links to their implementations.
 
 - Settles & Meeder (2016). *A Trainable Spaced Repetition Model for Language Learning.* ACL. Data: doi:10.7910/DVN/N8XJME
 - Corbett & Anderson (1995). *Knowledge tracing: Modeling the acquisition of procedural knowledge.*
@@ -299,3 +220,5 @@ tests/          Python tests (data, models, mood, coach, bandit, notes, quiz, pe
 - Li, Chu, Langford & Wang (2011). *Unbiased Offline Evaluation of Contextual-bandit-based News Article Recommendation Algorithms.* WSDM.
 - Swaminathan & Joachims (2015). *The Self-Normalized Estimator for Counterfactual Learning.* NeurIPS (SNIPS).
 - Cormack, Clarke & Büttcher (2009). *Reciprocal Rank Fusion Outperforms Condorcet and Individual Rank Learning Methods.* SIGIR.
+
+</details>
