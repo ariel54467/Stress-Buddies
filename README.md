@@ -121,6 +121,10 @@ These are offline evaluations. They describe model performance on the listed dat
 
 **Known limitations.** The [recall model](reports/phase1_m2_m3_forgetting.md) learned from language practice, so its suggested review dates can be too early or too far away for lecture material. The [retraining](reports/phase4b_retrain.md) and [adaptive coaching](reports/phase4c_bandit_coach.md) experiments used simulated students. The Claude integration has automated tests with simulated responses.
 
+### Does combining retrieval methods help?
+
+On the same 126 questions, Qwen3 alone ranked a correct slide first **89.7%** of the time. Combining Qwen3 with BM25 reduced that figure to **71.4%**. The [breakdown by language](reports/results/notes_retrieval_results.md) shows the largest drop on Chinese questions, from **81.0% to 54.8%**. These results cover three lectures and measure whether search found a supporting slide. They do not measure whether a generated answer is correct.
+
 ## Development
 
 | Directory | Contents |
